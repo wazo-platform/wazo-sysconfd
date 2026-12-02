@@ -22,7 +22,7 @@ class TestIPv4AddressOrDomain(unittest.TestCase):
             )
 
     def test_not_a_string(self):
-        assert_that(bool(helpers.is_ipv4_address_valid(167772161)), equal_to(False))
+        assert_that(bool(helpers.ipv4_address_or_domain(167772161)), equal_to(False))
 
 
 class TestDomainLabel(unittest.TestCase):
@@ -39,3 +39,6 @@ class TestSearchDomain(unittest.TestCase):
 
     def test_newline_in_label(self):
         assert_that(bool(helpers.search_domain('example.com\n.evil')), equal_to(False))
+
+    def test_not_a_string(self):
+        assert_that(bool(helpers.search_domain(123)), equal_to(False))

@@ -77,7 +77,8 @@ def search_domain(search_domain):
     # char max.  We remove 2 char so that a one letter label requested and
     # prepended to the search domain results in a FQDN that is not too long
     return (
-        search_domain
+        isinstance(search_domain, str)
+        and search_domain
         and len(search_domain) <= 251
         and all(
             ((len(label) <= 63) and DomainLabelOk(label))
