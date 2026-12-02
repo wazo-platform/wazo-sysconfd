@@ -1,4 +1,4 @@
-# Copyright 2021-2024 The Wazo Authors  (see the AUTHORS file)
+# Copyright 2021-2026 The Wazo Authors  (see the AUTHORS file)
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 from __future__ import annotations
@@ -364,6 +364,19 @@ class TestSysconfd(BaseSysconfdTest):
         assert result == body
         assert self._file_exists('/etc/xivo/ha.conf')
         assert self._file_exists('/etc/cron.d/xivo-ha-master')
+
+    def test_ha_config_invalid_remote_address(self):
+        self._given_file_absent('/etc/xivo/ha.conf')
+        body = {
+            'node_type': 'master',
+            'remote_address': '192.168.99.99\n* * * * * root id\n#',
+        }
+
+        assert_that(
+            calling(self.sysconfd.ha_config.update).with_args(body),
+            raises(SysconfdError).matching(has_properties(status_code=422)),
+        )
+        assert not self._file_exists('/etc/xivo/ha.conf')
 
     def test_services(self):
         bus_events = self.bus.accumulator(headers={'name': 'sysconfd_sentinel'})
