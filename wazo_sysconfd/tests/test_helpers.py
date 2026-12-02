@@ -32,6 +32,10 @@ class TestDomainLabel(unittest.TestCase):
     def test_trailing_newline(self):
         assert_that(bool(helpers.domain_label('wazo\n')), equal_to(False))
 
+    def test_not_a_string(self):
+        for value in (None, 123):
+            assert_that(bool(helpers.domain_label(value)), equal_to(False), value)
+
 
 class TestSearchDomain(unittest.TestCase):
     def test_valid(self):

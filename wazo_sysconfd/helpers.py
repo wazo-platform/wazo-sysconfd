@@ -112,4 +112,4 @@ def domain_label(nstr):
     !~domain_label
         Return True if the document string is a domain label, else False
     """
-    return DomainLabelOk(nstr) and len(nstr) <= 63
+    return isinstance(nstr, str) and DomainLabelOk(nstr) and len(nstr) <= 63
