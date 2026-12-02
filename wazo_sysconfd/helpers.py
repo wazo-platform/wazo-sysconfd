@@ -63,7 +63,7 @@ def unique_case_tuple(sequence):
 
 
 # WARNING: the following function does not test the length which must be <= 63
-DomainLabelOk = re.compile(r'[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?$').match
+DomainLabelOk = re.compile(r'[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?').fullmatch
 
 
 def search_domain(search_domain):
