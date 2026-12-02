@@ -1,8 +1,8 @@
-# Copyright 2010-2023 The Wazo Authors  (see the AUTHORS file)
+# Copyright 2010-2026 The Wazo Authors  (see the AUTHORS file)
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import ipaddress
 import re
-import socket
 
 
 def castint(s):
@@ -88,10 +88,12 @@ def search_domain(search_domain):
 
 def is_ipv4_address_valid(addr):
     "True <=> valid"
+    if not isinstance(addr, str):
+        return False
     try:
-        socket.inet_aton(addr)
+        ipaddress.IPv4Address(addr)
         return True
-    except (TypeError, OSError):
+    except ValueError:
         return False
 
 

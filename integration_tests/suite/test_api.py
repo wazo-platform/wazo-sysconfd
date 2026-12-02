@@ -334,6 +334,19 @@ class TestSysconfd(BaseSysconfdTest):
 
         assert self._file_exists('/etc/local/resolv.conf')
 
+    def test_resolv_conf_invalid_nameserver(self):
+        self._given_file_absent('/etc/local/resolv.conf')
+        body = {
+            'nameservers': ['192.168.0.1\nnameserver 192.168.0.66'],
+            'search': ['wazo.example.com'],
+        }
+
+        assert_that(
+            calling(self.sysconfd.resolv_conf).with_args(body),
+            raises(SysconfdError).matching(has_properties(status_code=415)),
+        )
+        assert not self._file_exists('/etc/local/resolv.conf')
+
     def test_resolv_conf_exists(self) -> None:
         self._create_file('/etc/local/resolv.conf', owner='root')
         assert not self._find_file_pattern_in_directory(
