@@ -20,8 +20,8 @@ class HAConfig(BaseModel):
         use_enum_values = True
 
     @validator('remote_address')
-    def _ipv4_address_or_empty(cls, remote_address):
-        if not remote_address:
+    def _ipv4_address_unless_disabled(cls, remote_address, values):
+        if not remote_address and values.get('node_type') == NodeType.DISABLED:
             return remote_address
         ipaddress.IPv4Address(remote_address)
         return remote_address

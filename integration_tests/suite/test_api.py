@@ -391,6 +391,16 @@ class TestSysconfd(BaseSysconfdTest):
         )
         assert not self._file_exists('/etc/xivo/ha.conf')
 
+    def test_ha_config_enabled_without_remote_address(self):
+        self._given_file_absent('/etc/xivo/ha.conf')
+        body = {'node_type': 'slave', 'remote_address': ''}
+
+        assert_that(
+            calling(self.sysconfd.ha_config.update).with_args(body),
+            raises(SysconfdError).matching(has_properties(status_code=422)),
+        )
+        assert not self._file_exists('/etc/xivo/ha.conf')
+
     def test_services(self):
         bus_events = self.bus.accumulator(headers={'name': 'sysconfd_sentinel'})
         body = {

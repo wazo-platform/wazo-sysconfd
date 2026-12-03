@@ -40,3 +40,11 @@ class TestHAConfig(unittest.TestCase):
                 raises(ValidationError),
                 remote_address,
             )
+
+    def test_empty_remote_address_when_enabled(self):
+        for node_type in ('master', 'slave'):
+            assert_that(
+                calling(HAConfig).with_args(node_type=node_type, remote_address=''),
+                raises(ValidationError),
+                node_type,
+            )
