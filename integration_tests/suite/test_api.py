@@ -1,4 +1,4 @@
-# Copyright 2021-2024 The Wazo Authors  (see the AUTHORS file)
+# Copyright 2021-2026 The Wazo Authors  (see the AUTHORS file)
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 from __future__ import annotations
@@ -334,6 +334,19 @@ class TestSysconfd(BaseSysconfdTest):
 
         assert self._file_exists('/etc/local/resolv.conf')
 
+    def test_resolv_conf_invalid_nameserver(self):
+        self._given_file_absent('/etc/local/resolv.conf')
+        body = {
+            'nameservers': ['192.168.0.1\nnameserver 192.168.0.66'],
+            'search': ['wazo.example.com'],
+        }
+
+        assert_that(
+            calling(self.sysconfd.resolv_conf).with_args(body),
+            raises(SysconfdError).matching(has_properties(status_code=415)),
+        )
+        assert not self._file_exists('/etc/local/resolv.conf')
+
     def test_resolv_conf_exists(self) -> None:
         self._create_file('/etc/local/resolv.conf', owner='root')
         assert not self._find_file_pattern_in_directory(
@@ -364,6 +377,29 @@ class TestSysconfd(BaseSysconfdTest):
         assert result == body
         assert self._file_exists('/etc/xivo/ha.conf')
         assert self._file_exists('/etc/cron.d/xivo-ha-master')
+
+    def test_ha_config_invalid_remote_address(self):
+        self._given_file_absent('/etc/xivo/ha.conf')
+        body = {
+            'node_type': 'master',
+            'remote_address': '192.168.99.99\n* * * * * root id\n#',
+        }
+
+        assert_that(
+            calling(self.sysconfd.ha_config.update).with_args(body),
+            raises(SysconfdError).matching(has_properties(status_code=422)),
+        )
+        assert not self._file_exists('/etc/xivo/ha.conf')
+
+    def test_ha_config_enabled_without_remote_address(self):
+        self._given_file_absent('/etc/xivo/ha.conf')
+        body = {'node_type': 'slave', 'remote_address': ''}
+
+        assert_that(
+            calling(self.sysconfd.ha_config.update).with_args(body),
+            raises(SysconfdError).matching(has_properties(status_code=422)),
+        )
+        assert not self._file_exists('/etc/xivo/ha.conf')
 
     def test_services(self):
         bus_events = self.bus.accumulator(headers={'name': 'sysconfd_sentinel'})

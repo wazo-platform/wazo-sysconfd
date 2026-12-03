@@ -1,8 +1,8 @@
-# Copyright 2010-2023 The Wazo Authors  (see the AUTHORS file)
+# Copyright 2010-2026 The Wazo Authors  (see the AUTHORS file)
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import ipaddress
 import re
-import socket
 
 
 def castint(s):
@@ -63,7 +63,7 @@ def unique_case_tuple(sequence):
 
 
 # WARNING: the following function does not test the length which must be <= 63
-DomainLabelOk = re.compile(r'[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?$').match
+DomainLabelOk = re.compile(r'[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?').fullmatch
 
 
 def search_domain(search_domain):
@@ -77,7 +77,8 @@ def search_domain(search_domain):
     # char max.  We remove 2 char so that a one letter label requested and
     # prepended to the search domain results in a FQDN that is not too long
     return (
-        search_domain
+        isinstance(search_domain, str)
+        and search_domain
         and len(search_domain) <= 251
         and all(
             ((len(label) <= 63) and DomainLabelOk(label))
@@ -88,10 +89,12 @@ def search_domain(search_domain):
 
 def is_ipv4_address_valid(addr):
     "True <=> valid"
+    if not isinstance(addr, str):
+        return False
     try:
-        socket.inet_aton(addr)
+        ipaddress.IPv4Address(addr)
         return True
-    except (TypeError, OSError):
+    except ValueError:
         return False
 
 
@@ -109,4 +112,4 @@ def domain_label(nstr):
     !~domain_label
         Return True if the document string is a domain label, else False
     """
-    return DomainLabelOk(nstr) and len(nstr) <= 63
+    return isinstance(nstr, str) and DomainLabelOk(nstr) and len(nstr) <= 63
