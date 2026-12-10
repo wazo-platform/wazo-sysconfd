@@ -256,7 +256,7 @@ class TestSysconfd(BaseSysconfdTest):
 
         assert 'request_uuid' in response
 
-        expected_command = ['asterisk', '-rx', asterisk_command]
+        expected_command = ['ari', 'PUT', '/ari/asterisk/modules/pbx_config']
         self._assert_command_was_called(command_accumulator, expected_command)
         assert self._file_owner(autoprov_filename) == 'asterisk'
 
@@ -284,7 +284,7 @@ class TestSysconfd(BaseSysconfdTest):
             },
         )
 
-        expected_command = ['asterisk', '-rx', asterisk_command]
+        expected_command = ['ari', 'PUT', '/ari/asterisk/modules/pbx_config']
         self._assert_command_was_called(command_accumulator, expected_command)
 
     def test_hosts(self):
