@@ -2,15 +2,23 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import unittest
-from unittest.mock import Mock, patch, sentinel
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from wazo_bus import BusPublisher
 
 from wazo_sysconfd.plugins.request_handlers.asterisk import (
+    RELOAD_IN_PROGRESS_MSG,
+    RELOAD_PROBE_COMMAND,
+    RELOAD_TIMEOUT,
     AsteriskCommandExecutor,
     AsteriskCommandFactory,
 )
+
+PJSIP_RELOAD = 'module reload res_pjsip.so'
+INVALIDATE = ['wazo-confgen', 'asterisk/pjsip.conf', '--invalidate']
+IDLE = "No such module 'wazo-sysconfd-reload-probe'\n"
+RELOADED = "Module 'res_pjsip.so' reloaded successfully.\n"
 
 
 class TestAsteriskCommandFactory(unittest.TestCase):
@@ -47,19 +55,155 @@ class TestAsteriskCommandFactory(unittest.TestCase):
         self.assertRaises(ValueError, self.factory.new_command, value, request)
 
 
+class FakeAsterisk:
+    """Answers `asterisk -rx` from a script and records every call in order."""
+
+    def __init__(self, outputs):
+        self.outputs = list(outputs)
+        self.calls = []
+
+    def run(self, args, **kwargs):
+        command = args[2]
+        self.calls.append(command)
+        expected, stdout, returncode = self.outputs.pop(0)
+        assert command == expected, f'expected {expected!r}, got {command!r}'
+        return Mock(returncode=returncode, stdout=stdout)
+
+    def call(self, args, **kwargs):
+        self.calls.append(args)
+        return 0
+
+
+def ok(command, stdout):
+    return (command, stdout, 0)
+
+
+@patch('time.sleep')
 class TestAsteriskCommandExecutor(unittest.TestCase):
     def setUp(self):
         self.bus_publisher = Mock(BusPublisher)
         self.executor = AsteriskCommandExecutor(self.bus_publisher)
 
-    @patch('subprocess.run')
-    def test_execute(self, mock_call):
-        command = Mock(requests=[])
-        mock_result = Mock()
-        mock_result.returncode = 0
-        mock_call.return_value = mock_result
+    def _execute(self, data, outputs):
+        asterisk = FakeAsterisk(outputs)
+        with patch('subprocess.run', asterisk.run), patch(
+            'subprocess.call', asterisk.call
+        ):
+            self.executor.execute(Mock(requests=[]), data)
+        self.assertEqual(asterisk.outputs, [], 'unused Asterisk answers')
+        return asterisk.calls
 
-        self.executor.execute(command, sentinel.data)
+    def test_execute(self, _):
+        calls = self._execute(
+            'dialplan reload',
+            [
+                ok(RELOAD_PROBE_COMMAND, IDLE),
+                ok('dialplan reload', 'Dialplan reloaded.\n'),
+                ok(RELOAD_PROBE_COMMAND, IDLE),
+            ],
+        )
 
-        expected_args = ['asterisk', '-rx', sentinel.data]
-        mock_call.assert_called_once_with(expected_args, capture_output=True, text=True)
+        self.assertEqual(
+            calls, [RELOAD_PROBE_COMMAND, 'dialplan reload', RELOAD_PROBE_COMMAND]
+        )
+
+    def test_pjsip_reload_invalidates_right_before_reloading(self, _):
+        calls = self._execute(
+            PJSIP_RELOAD,
+            [
+                ok(RELOAD_PROBE_COMMAND, IDLE),
+                ok(PJSIP_RELOAD, RELOADED),
+                ok(RELOAD_PROBE_COMMAND, IDLE),
+            ],
+        )
+
+        self.assertEqual(
+            calls,
+            [RELOAD_PROBE_COMMAND, INVALIDATE, PJSIP_RELOAD, RELOAD_PROBE_COMMAND],
+        )
+
+    def test_pjsip_reload_does_not_invalidate_while_a_reload_runs(self, sleep):
+        calls = self._execute(
+            PJSIP_RELOAD,
+            [
+                ok(RELOAD_PROBE_COMMAND, RELOAD_IN_PROGRESS_MSG),
+                ok(RELOAD_PROBE_COMMAND, RELOAD_IN_PROGRESS_MSG),
+                ok(RELOAD_PROBE_COMMAND, IDLE),
+                ok(PJSIP_RELOAD, RELOADED),
+                ok(RELOAD_PROBE_COMMAND, IDLE),
+            ],
+        )
+
+        self.assertEqual(
+            calls,
+            [
+                RELOAD_PROBE_COMMAND,
+                RELOAD_PROBE_COMMAND,
+                RELOAD_PROBE_COMMAND,
+                INVALIDATE,
+                PJSIP_RELOAD,
+                RELOAD_PROBE_COMMAND,
+            ],
+        )
+
+    def test_refused_reload_is_retried_until_accepted(self, _):
+        outputs = [ok(RELOAD_PROBE_COMMAND, IDLE)]
+        for _ in range(20):
+            outputs += [
+                ok(PJSIP_RELOAD, RELOAD_IN_PROGRESS_MSG),
+                ok(RELOAD_PROBE_COMMAND, IDLE),
+            ]
+        outputs += [ok(PJSIP_RELOAD, RELOADED), ok(RELOAD_PROBE_COMMAND, IDLE)]
+
+        calls = self._execute(PJSIP_RELOAD, outputs)
+
+        self.assertEqual(calls.count(PJSIP_RELOAD), 21)
+        self.assertEqual(calls[-3:], [INVALIDATE, PJSIP_RELOAD, RELOAD_PROBE_COMMAND])
+
+    def test_completed_only_once_the_reload_ends(self, _):
+        # `asterisk -rx` returned without output: the reload is still running
+        asterisk = FakeAsterisk(
+            [
+                ok(RELOAD_PROBE_COMMAND, IDLE),
+                ok(PJSIP_RELOAD, ''),
+                ok(RELOAD_PROBE_COMMAND, RELOAD_IN_PROGRESS_MSG),
+                ok(RELOAD_PROBE_COMMAND, IDLE),
+            ]
+        )
+        published = []
+        self.bus_publisher.publish.side_effect = lambda event: published.append(
+            (event, list(asterisk.calls))
+        )
+
+        with patch('subprocess.run', asterisk.run), patch(
+            'subprocess.call', asterisk.call
+        ):
+            self.executor.execute(Mock(requests=[]), PJSIP_RELOAD)
+
+        completed_event, calls_before_completed = published[-1]
+        self.assertEqual(completed_event.content['status'], 'completed')
+        self.assertEqual(calls_before_completed, asterisk.calls)
+        self.assertEqual(asterisk.outputs, [])
+
+    def test_asterisk_error_stops(self, _):
+        calls = self._execute(
+            PJSIP_RELOAD,
+            [('module reload wazo-sysconfd-reload-probe', '', 1)],
+        )
+
+        self.assertEqual(calls, [RELOAD_PROBE_COMMAND])
+
+    @patch('time.monotonic')
+    def test_gives_up_when_the_reload_never_ends(self, monotonic, _):
+        monotonic.side_effect = [0, 0, RELOAD_TIMEOUT]
+
+        calls = self._execute(
+            PJSIP_RELOAD,
+            [
+                ok(RELOAD_PROBE_COMMAND, RELOAD_IN_PROGRESS_MSG),
+                ok(RELOAD_PROBE_COMMAND, RELOAD_IN_PROGRESS_MSG),
+            ],
+        )
+
+        self.assertNotIn(PJSIP_RELOAD, calls)
+        self.assertNotIn(INVALIDATE, calls)
