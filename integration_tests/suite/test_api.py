@@ -258,7 +258,12 @@ class TestSysconfd(BaseSysconfdTest):
 
         expected_command = ['asterisk', '-rx', asterisk_command]
         self._assert_command_was_called(command_accumulator, expected_command)
-        assert self._file_owner(autoprov_filename) == 'asterisk'
+
+        def autoprov_file_is_owned_by_asterisk():
+            assert self._file_owner(autoprov_filename) == 'asterisk'
+
+        # The chown runs after the reload and the probe that follows it
+        until.assert_(autoprov_file_is_owned_by_asterisk, timeout=5)
 
         until.assert_(
             asterisk_reload_events_are_sent, response['request_uuid'], timeout=5
