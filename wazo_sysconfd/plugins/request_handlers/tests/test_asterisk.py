@@ -241,9 +241,43 @@ class TestAsteriskCommandExecutor(unittest.TestCase):
         self.assertIn('was not sent', logs.output[0])
 
     @patch('time.monotonic')
+    def test_gives_up_when_the_reload_is_refused_past_the_deadline(
+        self, monotonic, _
+    ):
+        monotonic.side_effect = [0, RELOAD_TIMEOUT]
+
+        with self.assertLogs(LOGGER, 'ERROR') as logs:
+            calls = self._execute(
+                PJSIP_RELOAD,
+                [
+                    ok(RELOAD_PROBE_COMMAND, IDLE),
+                    ok(PJSIP_RELOAD, RELOAD_IN_PROGRESS_MSG),
+                ],
+            )
+
+        self.assertEqual(calls, [RELOAD_PROBE_COMMAND, INVALIDATE, PJSIP_RELOAD])
+        self.assertIn('was not sent', logs.output[0])
+
+    def test_logs_once_while_waiting_for_a_running_reload(self, _):
+        with self.assertLogs(LOGGER, 'INFO') as logs:
+            self._execute(
+                'dialplan reload',
+                [
+                    ok(RELOAD_PROBE_COMMAND, RELOAD_IN_PROGRESS_MSG),
+                    ok(RELOAD_PROBE_COMMAND, RELOAD_IN_PROGRESS_MSG),
+                    ok(RELOAD_PROBE_COMMAND, IDLE),
+                    ok('dialplan reload', 'Dialplan reloaded.\n'),
+                    ok(RELOAD_PROBE_COMMAND, IDLE),
+                ],
+            )
+
+        waiting = [line for line in logs.output if 'Waiting for' in line]
+        self.assertEqual(len(waiting), 1)
+
+    @patch('time.monotonic')
     def test_wait_after_the_reload_has_its_own_deadline(self, monotonic, _):
-        # The wait before the reload used up almost all of its time
-        monotonic.side_effect = [0, RELOAD_TIMEOUT - 1, RELOAD_TIMEOUT]
+        # A deadline shared with the wait before the reload would have expired
+        monotonic.side_effect = [0, RELOAD_TIMEOUT, RELOAD_TIMEOUT + 1]
 
         calls = self._execute(
             PJSIP_RELOAD,

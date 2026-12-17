@@ -16,7 +16,7 @@ RELOAD_IN_PROGRESS_MSG = (
 )
 # Reloading a module that does not exist only tells whether a reload is running
 RELOAD_PROBE_COMMAND = 'module reload wazo-sysconfd-reload-probe'
-RELOAD_POLL_INTERVAL = 1
+RELOAD_POLL_INTERVAL = 5
 RELOAD_TIMEOUT = 1800
 
 logger = logging.getLogger(__name__)
@@ -70,7 +70,11 @@ def _run_asterisk_command(command: str) -> str:
 
 def _wait_for_reload_end(deadline: float) -> None:
     # `asterisk -rx` returns after 60 s without output, before a long reload ends
+    waiting = False
     while _run_asterisk_command(RELOAD_PROBE_COMMAND) == RELOAD_IN_PROGRESS_MSG:
+        if not waiting:
+            logger.info('Waiting for the running Asterisk reload to end')
+            waiting = True
         if time.monotonic() >= deadline:
             raise ReloadTimeout()
         time.sleep(RELOAD_POLL_INTERVAL)
